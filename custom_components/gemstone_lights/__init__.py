@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import service
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -79,6 +80,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: GemstoneConfigEntry) -> 
     local_only = entry.data.get(CONF_LOCAL_ONLY, False) or entry.options.get(
         CONF_LOCAL_ONLY, False
     )
+    if local_only and CONF_PASSWORD in entry.data:
+        # Local-only never signs in, so the account password has no use.
+        # Remove it from the stored entry instead of keeping it on disk.
+        hass.config_entries.async_update_entry(
+            entry,
+            data={k: v for k, v in entry.data.items() if k != CONF_PASSWORD},
+        )
+    if not local_only and not entry.data.get(CONF_PASSWORD):
+        # Cloud access was turned back on after the password was removed:
+        # ask for it again through the normal re-authentication flow.
+        raise ConfigEntryAuthFailed("Gemstone account password is needed again")
     api = (
         None
         if local_only

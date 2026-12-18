@@ -1,6 +1,7 @@
 """Offline setup and operation through HA's real config and entity lifecycle."""
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -113,3 +114,54 @@ async def test_local_setup_rejects_urls_before_network_io(
     # Then the user gets a field error and nothing is sent to that URL.
     assert result["errors"] == {"host": "invalid_host"}
     assert http.requests == {}
+
+
+async def test_disabling_cloud_removes_the_stored_password(
+    hass, entry, loaded_entry, http
+):
+    # Given an account entry that stored the Gemstone password at sign-in.
+    assert entry.data.get("password")
+    # When cloud access is disabled in options and HA reloads the integration.
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"local_only": True}
+    )
+    await hass.async_block_till_done()
+    # Then the unused password is no longer kept in the config entry.
+    assert "password" not in entry.data
+    assert entry.data["email"]
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reenabling_cloud_asks_for_the_password_again(
+    hass, entry, loaded_entry, http, vendor
+):
+    # Given an account entry whose password was removed by local-only mode.
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"local_only": True}
+    )
+    await hass.async_block_till_done()
+    assert "password" not in entry.data
+    # When cloud access is turned back on.
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"local_only": False}
+    )
+    await hass.async_block_till_done()
+    # Then setup stops and HA asks for the password through re-authentication.
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    reauth = [
+        f
+        for f in hass.config_entries.flow.async_progress()
+        if f["context"]["source"] == "reauth"
+    ]
+    assert len(reauth) == 1
+    # And entering it restores the account connection.
+    result = await hass.config_entries.flow.async_configure(
+        reauth[0]["flow_id"], {"password": "new-test-password"}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["password"] == "new-test-password"
+    assert entry.state is ConfigEntryState.LOADED

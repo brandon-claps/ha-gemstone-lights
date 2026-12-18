@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.2.1 — 2026-12-18 (brandon-claps fork)
+
+- Remove the stored Gemstone account password from the config entry when
+  cloud access is disabled; local-only mode never uses it. Turning cloud
+  access back on asks for the password again through re-authentication.
+
 ## 1.8.2 — 2026-11-26
 
 - Show the active pattern in an ordered native playlist on the Now playing
