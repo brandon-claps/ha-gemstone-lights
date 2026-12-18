@@ -185,6 +185,17 @@ title: Roofline   # optional
 The card loads automatically; no resource entry is needed. Search covers
 every folder, and the pattern playing now is highlighted.
 
+**My Patterns** sits at the top of the card. **Create a pattern** opens an
+editor: describe what you want ("slow candy cane chase with warm white gaps")
+and an AI Task entity drafts it, then refine it in words or with the color,
+lights-per-color, speed and brightness controls. Without an AI Task
+integration the editor still works by hand. Optional settings:
+
+```yaml
+my_patterns_name: Our Lights               # default: My Patterns
+ai_task_entity: ai_task.openai_ai_task     # default: the first AI Task entity
+```
+
 ## Notes and limitations
 
 - **Zone edits preserve neighboring patterns**, including their complete RGBW

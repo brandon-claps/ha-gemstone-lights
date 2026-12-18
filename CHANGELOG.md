@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.2.6 — 2026-12-18 (brandon-claps fork)
+
+- Pattern card: a **My Patterns** folder is pinned at the top of the card,
+  next to a **Create a pattern** button.
+- Create a pattern by describing it in words. The card asks a Home Assistant
+  AI Task entity (for example OpenAI) for the effect, colors, lights per color,
+  speed, brightness and background, then shows an animated preview. Ask for
+  changes in words, or adjust each setting directly, then play it or save it.
+- Any library pattern can be customized, and saved patterns can be edited or
+  deleted. Saving and deleting need an administrator, as before.
+- New card options: `my_patterns_name` renames the folder, and
+  `ai_task_entity` picks a specific AI Task entity.
+
 ## 1.8.2.5 — 2026-12-18 (brandon-claps fork)
 
 - A controller address typed in by hand no longer skips switching on "Allow

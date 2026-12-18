@@ -7,7 +7,7 @@
  * controller's animations and are not a copy of the vendor's renderer.
  */
 
-const CARD_VERSION = "1.8.2.5";
+const CARD_VERSION = "1.8.2.6";
 const DOMAIN = "gemstone_lights";
 
 // ---------------------------------------------------------------- colors
@@ -459,6 +459,189 @@ function runs(list) {
 }
 const libraryCache = new Map();
 
+// ---------------------------------------------------------------- pattern editor
+const MY_FOLDER = "__own";
+const ANIMS = [
+  ["motionless", "Steady colors, no movement"],
+  ["accent", "Steady colors with dark spacing between them"],
+  ["chase", "The color sequence slides along the roofline"],
+  ["marquee", "Theater-marquee lights stepping along"],
+  ["sway", "Colors rock back and forth"],
+  ["multipulse", "Lights pulse brighter and dimmer in place"],
+  ["fade", "The whole roofline fades from one color to the next"],
+  ["isofade", "One color at a time fades in and out, with dark spacing"],
+  ["pulse", "The whole roofline breathes one color at a time"],
+  ["flicker", "The whole roofline flickers between colors"],
+  ["around", "Each color wipes quickly across the whole roofline"],
+  ["starry", "Stars twinkle over the background color"],
+  ["spotlight", "A bright spotlight sweeps along"],
+  ["smooth", "Wide color blocks glide along with dark gaps"],
+  ["pyramid_chase", "Blocks that brighten toward the middle chase along"],
+  ["stretch", "Color blocks stretch and shrink"],
+  ["gradient", "Smoothly blended colors drift along"],
+  ["gradient_wave", "Blended colors roll along like a wave"],
+  ["wave", "Waves of color with fading tails"],
+  ["flow", "Colors flow smoothly into each other along the roofline"],
+  ["tremor", "Color blocks jitter and shake"],
+  ["pacman", "A long block of color travels, then a dark gap"],
+  ["glitter", "Steady colors with sparkles"],
+  ["ghost", "A soft glowing blob drifts over the background"],
+  ["eyeball", "Eyes open and look around"],
+  ["glitch", "Random glitchy flashes"],
+  ["stack", "Lights shoot along and pile up at the end"],
+  ["fireworks", "Rockets shoot up and burst"],
+  ["spectrum", "A rainbow-style spread of the colors"],
+];
+const ANIM_NAMES = new Set(ANIMS.map((a) => a[0]));
+const WARM = { kind: "warm" };
+const GAP = { kind: "off" };
+const hex2 = (n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
+const hexOf = (c) => {
+  const [r, g, b] = toRgb(c);
+  return `#${hex2(r)}${hex2(g)}${hex2(b)}`;
+};
+const parseHex = (h) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(h).trim());
+  return m ? m[1].toLowerCase() : null;
+};
+const packHex = (h) => {
+  const v = parseInt(h, 16);
+  return (((v >> 16) & 255) | (((v >> 8) & 255) << 8) | ((v & 255) << 16)) >>> 0;
+};
+// One draft color: an RGB hex, the warm-white LED, or a dark gap.
+function draftColorValue(dc) {
+  if (dc.kind === "warm") return (255 << 24) >>> 0;
+  if (dc.kind === "off") return 0;
+  if (dc.kind === "raw") return dc.v >>> 0;
+  return packHex(dc.hex);
+}
+function draftColorOf(v) {
+  const c = unpack(v);
+  if (isOff(c)) return { ...GAP };
+  if (c[3] && c[0] + c[1] + c[2] === 0) return { ...WARM };
+  if (!c[3]) return { kind: "rgb", hex: hexOf(c).slice(1) };
+  return { kind: "raw", v };
+}
+function parseAiColor(text) {
+  const t = String(text || "").trim().toLowerCase();
+  if (!t) return null;
+  if (/warm|soft white|incandescent/.test(t)) return { ...WARM };
+  if (/^(off|black|gap|none|dark|blank)$/.test(t)) return { ...GAP };
+  const h = parseHex(t);
+  if (h) return h === "000000" ? { ...GAP } : { kind: "rgb", hex: h };
+  // Fall back to the browser's own color names (for example "gold").
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.fillStyle = "#010203";
+  probe.fillStyle = t;
+  const out = parseHex(probe.fillStyle);
+  return out && out !== "010203" ? (out === "000000" ? { ...GAP } : { kind: "rgb", hex: out }) : null;
+}
+const clampInt = (v, lo, hi, dflt) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+};
+// Turn any pattern into an editable draft.
+function draftFromPattern(p, note = "") {
+  const cols = p.colors || [];
+  const extras = p.extraParameters && typeof p.extraParameters === "object" ? p.extraParameters : null;
+  const lengthExtras = extras && Object.values(extras).some((x) => x && /length/i.test(String(x.name || "")));
+  let colors = cols.map(draftColorOf);
+  let lights = 1;
+  const groups = runs(cols.map(unpack));
+  if (!lengthExtras && groups.length && groups.every((g) => g.n === groups[0].n)) {
+    lights = groups[0].n;
+    colors = groups.map((g) => draftColorOf(cols[groups.slice(0, groups.indexOf(g)).reduce((a, x) => a + x.n, 0)]));
+  }
+  const bg = p.backgroundColor || 0;
+  return {
+    name: p.name || "New pattern",
+    animation: ANIM_NAMES.has(p.animation) ? p.animation : "motionless",
+    colors: colors.length ? colors : [{ kind: "rgb", hex: "ff0000" }],
+    lights: Math.max(1, Math.min(30, lights)),
+    speed: Math.round(((Number.isFinite(p.speed) ? p.speed : 128) / 255) * 100),
+    brightness: Math.round(((Number.isFinite(p.brightness) ? p.brightness : 255) / 255) * 100),
+    background: bg ? draftColorOf(bg) : null,
+    extras,
+    extrasFor: p.animation,
+    note,
+  };
+}
+// Build the controller pattern the draft describes.
+function patternFromDraft(d) {
+  const colors = [];
+  for (const dc of d.colors) for (let i = 0; i < d.lights && colors.length < 600; i++) colors.push(draftColorValue(dc));
+  const out = {
+    name: d.name.trim() || "New pattern",
+    animation: d.animation,
+    colors: colors.length ? colors : [0],
+    speed: Math.round((d.speed / 100) * 255),
+    brightness: Math.max(1, Math.round((d.brightness / 100) * 255)),
+    direction: 0,
+    backgroundColor: d.background ? draftColorValue(d.background) : 0,
+  };
+  if (d.extras && d.extrasFor === d.animation) out.extraParameters = d.extras;
+  return out;
+}
+function draftForAi(d) {
+  const say = (dc) => (dc.kind === "warm" ? "warm white" : dc.kind === "off" ? "off" : hexOf(unpack(draftColorValue(dc))));
+  return {
+    name: d.name,
+    animation: d.animation,
+    colors: d.colors.map(say),
+    lights_per_color: d.lights,
+    speed: d.speed,
+    brightness: d.brightness,
+    background: d.background ? say(d.background) : "off",
+  };
+}
+const AI_STRUCTURE = {
+  name: { description: "A short, friendly pattern name", required: true, selector: { text: {} } },
+  animation: { description: "The effect, from the list in the instructions", required: true, selector: { select: { options: ANIMS.map((a) => a[0]) } } },
+  colors: { description: "Colors in order: #RRGGBB hex, 'warm white', or 'off' for a dark gap", required: true, selector: { text: { multiple: true } } },
+  lights_per_color: { description: "How many lights in a row show each color (1-20)", required: true, selector: { number: { min: 1, max: 20 } } },
+  speed: { description: "Speed in percent (0 slowest, 100 fastest)", required: true, selector: { number: { min: 0, max: 100 } } },
+  brightness: { description: "Brightness in percent (5-100)", required: true, selector: { number: { min: 5, max: 100 } } },
+  background: { description: "Background color behind the effect: 'off' or #RRGGBB", required: true, selector: { text: {} } },
+  note: { description: "One short sentence telling the user what you made or changed", required: true, selector: { text: {} } },
+};
+function aiInstructions(request, current, pixels) {
+  const lines = [
+    `You design light patterns for a Gemstone permanent LED system: a single run of ${pixels} lights along a house roofline.`,
+    "Each light is RGB plus a separate warm-white LED. Use 'warm white' for a cozy incandescent white, #FFFFFF for a bright cool white, and 'off' for dark gaps.",
+    "Colors play in the order you list them and repeat along the run. Keep the list short (1-8 colors); use lights_per_color to make bands wider.",
+    "Pick the effect from this list:",
+    ...ANIMS.map(([k, v]) => `- ${k}: ${v}`),
+    "Prefer moderate speeds (20-60) unless asked for fast or slow. Keep brightness at 100 unless asked otherwise.",
+  ];
+  if (current) {
+    lines.push(
+      "The user is editing this existing pattern:",
+      JSON.stringify(current),
+      `Apply this change and return the complete updated pattern. Keep everything they did not ask to change: ${request}`,
+    );
+  } else {
+    lines.push(`Create a pattern for this request: ${request}`);
+  }
+  return lines.join("\n");
+}
+function draftFromAi(data, previous) {
+  const d = previous ? { ...previous } : draftFromPattern({ name: "New pattern", animation: "chase", colors: [255] });
+  if (data && typeof data === "object") {
+    if (typeof data.name === "string" && data.name.trim()) d.name = data.name.trim().slice(0, 60);
+    if (ANIM_NAMES.has(data.animation)) d.animation = data.animation;
+    const list = Array.isArray(data.colors) ? data.colors : typeof data.colors === "string" ? data.colors.split(/[,;]/) : [];
+    const parsed = list.map(parseAiColor).filter(Boolean).slice(0, 24);
+    if (parsed.length) d.colors = parsed;
+    d.lights = clampInt(data.lights_per_color, 1, 30, d.lights);
+    d.speed = clampInt(data.speed, 0, 100, d.speed);
+    d.brightness = clampInt(data.brightness, 5, 100, d.brightness);
+    const bg = parseAiColor(data.background);
+    d.background = bg && bg.kind !== "off" ? bg : null;
+    d.note = typeof data.note === "string" ? data.note.slice(0, 300) : "";
+  }
+  return d;
+}
+
 const STYLE = `
   :host { display: block; --gem-fill: color-mix(in srgb, var(--primary-text-color) 6%, transparent); --gem-radius: 14px; }
   ha-card { overflow: hidden; }
@@ -522,6 +705,36 @@ const STYLE = `
   .muted { color: var(--secondary-text-color); }
   .big-play { width: 100%; padding: 12px; border: 0; border-radius: var(--gem-radius); background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: var(--ha-font-weight-medium, 500); cursor: pointer; }
   .msg { padding: 24px 16px; color: var(--secondary-text-color); text-align: center; }
+  .pinned { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .folder .emo.mine { background: color-mix(in srgb, #f5c518 28%, transparent); }
+  .folder .emo.create { background: color-mix(in srgb, var(--primary-color) 30%, transparent); }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .actions > * { flex: 1; }
+  .secondary { padding: 11px 12px; border: 0; border-radius: var(--gem-radius); background: var(--gem-fill); color: var(--primary-text-color); font: inherit; font-weight: var(--ha-font-weight-medium, 500); cursor: pointer; }
+  .secondary.danger { color: var(--error-color, #e5484d); }
+  .big-play:disabled { opacity: .5; cursor: default; }
+  .editor .ask { display: grid; gap: 8px; margin-bottom: 14px; }
+  .editor textarea, .editor input:not([type]), .editor select { width: 100%; padding: 10px 12px; border-radius: var(--gem-radius); border: 0; outline: none; background: var(--gem-fill); color: var(--primary-text-color); font: inherit; resize: vertical; }
+  .editor select option { color: initial; }
+  .editor textarea:focus, .editor input:not([type]):focus, .editor select:focus { box-shadow: 0 0 0 1.5px var(--primary-color) inset; }
+  .editor .note { font-size: 13px; color: var(--secondary-text-color); padding: 2px 4px; }
+  .small { font-size: 12.5px; }
+  .field { display: grid; gap: 6px; margin: 12px 0; }
+  .field[hidden] { display: none; }
+  .field > span { font-size: 13px; color: var(--secondary-text-color); }
+  .field > span b { color: var(--primary-text-color); font-weight: var(--ha-font-weight-medium, 500); }
+  .field input[type="range"] { width: 100%; accent-color: var(--primary-color); }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .swatch { position: relative; display: inline-flex; }
+  .swatches .sw { width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 0; cursor: pointer; background: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); overflow: hidden; }
+  .swatches input.sw::-webkit-color-swatch-wrapper { padding: 0; }
+  .swatches input.sw::-webkit-color-swatch { border: 0; border-radius: 50%; }
+  .swatches input.sw::-moz-color-swatch { border: 0; border-radius: 50%; }
+  .sw.warm { display: grid; place-items: center; background: #ffc46b; color: #5a3a00; font-size: 12px; font-weight: 700; cursor: default; }
+  .sw.gap { background: repeating-linear-gradient(45deg, #111 0 4px, #2a2a2a 4px 8px); cursor: default; }
+  .x { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; border-radius: 50%; border: 0; padding: 0; line-height: 18px; font-size: 13px; background: rgba(20, 21, 26, .9); color: #fff; cursor: pointer; }
+  .add { border: 0; border-radius: 999px; padding: 7px 11px; background: var(--gem-fill); color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
   .toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: rgba(20, 21, 26, .92); color: #fff; padding: 9px 14px; border-radius: 12px; font-size: 13px; max-width: 90%; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
 `;
@@ -656,12 +869,27 @@ class GemstonePatternCard extends HTMLElement {
     return Math.max(24, Math.min(150, Number.isFinite(count) ? count : 90));
   }
 
+  get _myName() {
+    return this._config.my_patterns_name || "My Patterns";
+  }
+
   _folders() {
     const folders = (this._library && this._library.folders) || [];
     const own = (this._library && this._library.own_patterns) || [];
-    return own.length
-      ? [{ id: "__own", name: "Your patterns", category: "mine", icon: "star", color: null, patterns: own }, ...folders]
-      : folders;
+    return [{ id: MY_FOLDER, name: this._myName, category: "mine", icon: "star", color: null, patterns: own }, ...folders];
+  }
+
+  get _isAdmin() {
+    return !!(this._hass && this._hass.user && this._hass.user.is_admin);
+  }
+
+  _aiEntity() {
+    if (this._config.ai_task_entity) return this._config.ai_task_entity;
+    // The first AI Task entity that can generate data (feature bit 1).
+    const found = Object.entries(this._hass.states).find(
+      ([id, s]) => id.startsWith("ai_task.") && Number(s.attributes?.supported_features) & 1 && s.state !== "unavailable",
+    );
+    return found ? found[0] : null;
   }
 
   _findFolder(id) {
@@ -844,6 +1072,13 @@ class GemstonePatternCard extends HTMLElement {
     } else if (this._view.name === "pattern") {
       title.textContent = this._view.pattern.name || "Pattern";
       this._renderPattern(view, this._view.pattern, this._view.folder);
+    } else if (this._view.name === "editor") {
+      title.textContent = this._view.editing
+        ? `Edit ${this._view.editing}`
+        : this._view.customizing
+          ? "Customize"
+          : "Create a pattern";
+      this._renderEditor(view);
     } else {
       this._updatePower();
       this._renderHome(view);
@@ -853,12 +1088,12 @@ class GemstonePatternCard extends HTMLElement {
   _renderHome(view) {
     const folders = this._folders();
     const known = new Set(CATEGORIES.map((g) => g[0]));
-    const groups = [["mine", "Yours"], ...CATEGORIES]
+    const groups = CATEGORIES
       .map(([key, label]) => [
         key,
         label,
         folders
-          .filter((f) => (f.category === "mine" ? "mine" : known.has(f.category) ? f.category : "other") === key)
+          .filter((f) => f.category !== "mine" && (known.has(f.category) ? f.category : "other") === key)
           .sort((a, b) => a.name.localeCompare(b.name)),
       ])
       .filter((g) => g[2].length);
@@ -872,7 +1107,14 @@ class GemstonePatternCard extends HTMLElement {
     };
     const total = folders.reduce((a, f) => a + f.patterns.length, 0);
     const current = groups.find((g) => g[0] === this._tab);
+    const mine = folders.find((f) => f.id === MY_FOLDER);
     view.innerHTML = `<div class="pad">
+      <div class="pinned">
+        <button class="folder" data-id="${MY_FOLDER}"><span class="emo mine">⭐</span>
+          <span class="grow"><span class="fname">${esc(mine.name)}</span><small>${mine.patterns.length} saved</small></span></button>
+        <button class="folder create" id="create"><span class="emo create">✨</span>
+          <span class="grow"><span class="fname">Create a pattern</span><small>Describe it, then fine-tune</small></span></button>
+      </div>
       <input class="search" id="search" type="search" enterkeyhint="search" placeholder="Search ${total} patterns" value="${esc(this._query)}">
       ${groups.length ? `<div class="tabs" role="tablist">${groups.map(([key, label]) => `<button class="tab${key === this._tab ? " on" : ""}" role="tab" aria-selected="${key === this._tab}" data-tab="${esc(key)}">${esc(label)}</button>`).join("")}</div>` : ""}
       ${current ? `<div class="grid">${current[2].map(tile).join("")}</div>` : `<div class="msg">No patterns yet. The library loads from your Gemstone account when cloud access and the library option are on.</div>`}
@@ -883,7 +1125,8 @@ class GemstonePatternCard extends HTMLElement {
         this._render();
       }),
     );
-    view.querySelectorAll(".folder").forEach((b) => b.addEventListener("click", () => this._go({ name: "folder", id: b.dataset.id })));
+    view.querySelectorAll(".folder[data-id]").forEach((b) => b.addEventListener("click", () => this._go({ name: "folder", id: b.dataset.id })));
+    view.querySelector("#create").addEventListener("click", () => this._openEditor(null));
     const search = view.querySelector("#search");
     search.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && search.value.trim()) {
@@ -895,7 +1138,11 @@ class GemstonePatternCard extends HTMLElement {
 
   _renderList(view, items, showFolder) {
     if (!items.length) {
-      view.innerHTML = `<div class="msg">Nothing found.</div>`;
+      const mine = this._view.name === "folder" && this._view.id === MY_FOLDER;
+      view.innerHTML = mine
+        ? `<div class="msg">Nothing saved yet.<br>Create a pattern, or open any pattern and choose Customize.</div><div class="pad"><button class="big-play" id="createEmpty">Create a pattern</button></div>`
+        : `<div class="msg">Nothing found.</div>`;
+      if (mine) view.querySelector("#createEmpty").addEventListener("click", () => this._openEditor(null));
       return;
     }
     view.innerHTML = `<div class="pad"><div class="list">${items
@@ -959,13 +1206,215 @@ class GemstonePatternCard extends HTMLElement {
         <div class="run"><span class="sw" style="background:${isOff(bg) ? "#111" : css(bg)}"></span>Background: ${isOff(bg) ? "none (off)" : esc(colorName(bg))}</div>
       </div>
       <button class="big-play" id="bigPlay">${this._isPlaying(p) ? "Playing now" : "Play on the lights"}</button>
+      <div class="actions">
+        ${
+          folder && folder.id === MY_FOLDER
+            ? `<button class="secondary" id="edit">Edit</button>${this._isAdmin ? `<button class="secondary danger" id="delete">Delete</button>` : ""}`
+            : `<button class="secondary" id="edit">Customize</button>`
+        }
+      </div>
     </div>`;
     this._observe(view.querySelector("#bigStrip"), () => p);
+    const mine = folder && folder.id === MY_FOLDER;
+    view.querySelector("#edit").addEventListener("click", () => this._openEditor(p, mine ? p.name : null));
+    const del = view.querySelector("#delete");
+    if (del) del.addEventListener("click", () => this._deleteMine(p));
     view.querySelector("#bigPlay").addEventListener("click", async () => {
       await this._play(p);
       const button = this._root.getElementById("bigPlay");
       if (button) button.textContent = "Playing now";
     });
+  }
+
+  _openEditor(pattern, editing = null) {
+    this._draft = pattern ? draftFromPattern(pattern) : null;
+    if (this._draft && !editing) this._draft.name = `${this._draft.name.trim()} (custom)`.slice(0, 60);
+    this._prompt = "";
+    this._go({ name: "editor", editing, customizing: !!pattern && !editing });
+  }
+
+  _renderEditor(view) {
+    const d = this._draft;
+    const ai = this._aiEntity();
+    const busy = !!this._thinking;
+    const swatch = (dc, i) => {
+      const remove = d.colors.length > 1 ? `<button class="x" data-rm="${i}" aria-label="Remove color">×</button>` : "";
+      if (dc.kind === "warm") return `<span class="swatch"><span class="sw warm" title="Warm white">W</span>${remove}</span>`;
+      if (dc.kind === "off") return `<span class="swatch"><span class="sw gap" title="Dark gap"></span>${remove}</span>`;
+      return `<span class="swatch"><input type="color" class="sw" data-ci="${i}" value="${hexOf(unpack(draftColorValue(dc)))}" aria-label="Color ${i + 1}">${remove}</span>`;
+    };
+    view.innerHTML = `<div class="pad editor">
+      <div class="ask">
+        <textarea id="prompt" rows="2" placeholder="${d ? "Describe a change, e.g. slower, more blue, wider bands" : "Describe a pattern, e.g. slow candy cane chase with warm white gaps"}" ${ai ? "" : "disabled"}>${esc(this._prompt || "")}</textarea>
+        <button class="big-play" id="ask" ${ai && !busy ? "" : "disabled"}>${busy ? "Thinking…" : d ? "Change it with AI" : "Create it with AI"}</button>
+        ${ai ? "" : `<div class="muted small">Add an AI Task integration (for example OpenAI) to create patterns from a description.</div>`}
+        ${!d ? `<button class="secondary" id="blank">Start from scratch instead</button>` : ""}
+        ${d && d.note ? `<div class="note">${esc(d.note)}</div>` : ""}
+      </div>
+      ${
+        d
+          ? `<canvas class="strip" id="bigStrip"></canvas>
+      <label class="field"><span>Name</span><input id="pname" maxlength="60" value="${esc(d.name)}"></label>
+      <label class="field"><span>Effect</span><select id="anim">${ANIMS.map(([k, v]) => `<option value="${k}" ${k === d.animation ? "selected" : ""}>${esc(pretty(k))} · ${esc(v)}</option>`).join("")}</select></label>
+      <div class="field"><span>Colors, in order</span>
+        <div class="swatches">${d.colors.map(swatch).join("")}
+          <button class="add" data-add="rgb">+ Color</button><button class="add" data-add="warm">+ Warm white</button><button class="add" data-add="off">+ Gap</button>
+        </div>
+      </div>
+      <label class="field"><span>Lights per color <b id="lightsVal">${d.lights}</b></span><input type="range" id="lights" min="1" max="30" value="${d.lights}"></label>
+      <label class="field" id="speedRow" ${STILL.has(d.animation) ? "hidden" : ""}><span>Speed <b id="speedVal">${d.speed}%</b></span><input type="range" id="speed" min="0" max="100" value="${d.speed}"></label>
+      <label class="field"><span>Brightness <b id="brightVal">${d.brightness}%</b></span><input type="range" id="bright" min="5" max="100" value="${d.brightness}"></label>
+      <div class="field"><span>Background</span>
+        <div class="swatches"><label class="check"><input type="checkbox" id="bgOn" ${d.background ? "checked" : ""}> Color behind the effect</label>
+        ${d.background ? `<input type="color" class="sw" id="bgColor" value="${hexOf(unpack(draftColorValue(d.background)))}">` : ""}</div>
+      </div>
+      <div class="actions">
+        <button class="big-play" id="edPlay">Play on the lights</button>
+        ${this._isAdmin ? `<button class="secondary" id="edSave">Save to ${esc(this._myName)}</button>` : ""}
+      </div>`
+          : ""
+      }
+    </div>`;
+    const prompt = view.querySelector("#prompt");
+    prompt.addEventListener("input", () => (this._prompt = prompt.value));
+    prompt.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        this._askAi();
+      }
+    });
+    view.querySelector("#ask").addEventListener("click", () => this._askAi());
+    const blank = view.querySelector("#blank");
+    if (blank)
+      blank.addEventListener("click", () => {
+        this._draft = draftFromPattern({ name: "New pattern", animation: "chase", colors: [255, 0xffffffff] });
+        this._render();
+      });
+    if (!d) return;
+    this._observe(view.querySelector("#bigStrip"), () => this._draftPattern());
+    view.querySelector("#pname").addEventListener("input", (e) => (d.name = e.target.value));
+    view.querySelector("#anim").addEventListener("change", (e) => {
+      d.animation = e.target.value;
+      view.querySelector("#speedRow").hidden = STILL.has(d.animation);
+    });
+    const slider = (id, key, label, suffix) =>
+      view.querySelector(id).addEventListener("input", (e) => {
+        d[key] = Number(e.target.value);
+        view.querySelector(label).textContent = `${d[key]}${suffix}`;
+      });
+    slider("#lights", "lights", "#lightsVal", "");
+    slider("#speed", "speed", "#speedVal", "%");
+    slider("#bright", "brightness", "#brightVal", "%");
+    view.querySelectorAll("input[data-ci]").forEach((el) =>
+      el.addEventListener("input", () => (d.colors[Number(el.dataset.ci)] = { kind: "rgb", hex: el.value.slice(1) })),
+    );
+    view.querySelectorAll("[data-rm]").forEach((b) =>
+      b.addEventListener("click", () => {
+        d.colors.splice(Number(b.dataset.rm), 1);
+        this._render();
+      }),
+    );
+    view.querySelectorAll("[data-add]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (d.colors.length >= 24) return this._toast("Up to 24 colors");
+        const kind = b.dataset.add;
+        d.colors.push(kind === "warm" ? { ...WARM } : kind === "off" ? { ...GAP } : { kind: "rgb", hex: "2f6fff" });
+        this._render();
+      }),
+    );
+    view.querySelector("#bgOn").addEventListener("change", (e) => {
+      d.background = e.target.checked ? { kind: "rgb", hex: "102040" } : null;
+      this._render();
+    });
+    const bg = view.querySelector("#bgColor");
+    if (bg) bg.addEventListener("input", () => (d.background = { kind: "rgb", hex: bg.value.slice(1) }));
+    view.querySelector("#edPlay").addEventListener("click", () => this._play(this._draftPattern()));
+    const save = view.querySelector("#edSave");
+    if (save) save.addEventListener("click", () => this._saveDraft());
+  }
+
+  _draftPattern() {
+    return this._draft ? patternFromDraft(this._draft) : null;
+  }
+
+  async _askAi() {
+    const text = (this._prompt || "").trim();
+    const entity = this._aiEntity();
+    if (!text || !entity || this._thinking) return;
+    this._thinking = true;
+    this._render();
+    try {
+      const reply = await this._hass.callWS({
+        type: "call_service",
+        domain: "ai_task",
+        service: "generate_data",
+        service_data: {
+          task_name: "Gemstone pattern",
+          entity_id: entity,
+          instructions: aiInstructions(text, this._draft ? draftForAi(this._draft) : null, this._pixels),
+          structure: AI_STRUCTURE,
+        },
+        return_response: true,
+      });
+      const data = reply && reply.response && reply.response.data;
+      if (!data || typeof data !== "object") throw new Error("The AI did not return a pattern");
+      const keepExtras = this._draft && this._draft.extras;
+      this._draft = draftFromAi(data, this._draft);
+      if (keepExtras) this._draft.extras = keepExtras;
+      this._prompt = "";
+    } catch (err) {
+      this._toast((err && err.message) || "The AI request failed");
+    }
+    this._thinking = false;
+    if (this._view.name === "editor") this._render();
+  }
+
+  async _saveDraft() {
+    const d = this._draft;
+    const name = (d.name || "").trim();
+    if (!name) return this._toast("Give the pattern a name first");
+    const mine = this._folders().find((f) => f.id === MY_FOLDER).patterns;
+    const clash = mine.find((p) => (p.name || "").toLowerCase() === name.toLowerCase());
+    if (clash && this._view.editing !== clash.name && !window.confirm(`Replace “${name}” in ${this._myName}?`)) return;
+    try {
+      const content = this._draftPattern();
+      await this._hass.callService(DOMAIN, "save_content", {
+        controller: this._config.entity,
+        kind: "pattern",
+        name,
+        content,
+        folder: this._myName,
+      });
+      if (this._view.editing && this._view.editing.toLowerCase() !== name.toLowerCase()) {
+        await this._hass.callService(DOMAIN, "delete_content", { controller: this._config.entity, kind: "pattern", name: this._view.editing });
+      }
+      this._view.editing = name;
+      await this._reloadLibrary();
+      this._toast(`Saved to ${this._myName}`);
+      this._render();
+    } catch (err) {
+      this._toast((err && err.message) || "Could not save the pattern");
+    }
+  }
+
+  async _deleteMine(p) {
+    if (!window.confirm(`Delete “${p.name}” from ${this._myName}? This can't be undone.`)) return;
+    try {
+      await this._hass.callService(DOMAIN, "delete_content", { controller: this._config.entity, kind: "pattern", name: p.name });
+      await this._reloadLibrary();
+      this._toast(`Deleted ${p.name}`);
+      this._goBack();
+    } catch (err) {
+      this._toast((err && err.message) || "Could not delete the pattern");
+    }
+  }
+
+  async _reloadLibrary() {
+    libraryCache.delete(this._config.entity);
+    this._library = await this._hass.callWS({ type: `${DOMAIN}/library`, entity_id: this._config.entity });
+    libraryCache.set(this._config.entity, this._library);
+    // Keep an open folder or pattern view pointing at fresh data.
+    this._stack = (this._stack || []).filter((v) => v.name !== "pattern" || v.folder?.id !== MY_FOLDER);
   }
 
   _startLoop() {
