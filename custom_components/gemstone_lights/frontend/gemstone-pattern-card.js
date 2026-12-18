@@ -7,7 +7,7 @@
  * controller's animations and are not a copy of the vendor's renderer.
  */
 
-const CARD_VERSION = "1.8.2.2";
+const CARD_VERSION = "1.8.2.3";
 const DOMAIN = "gemstone_lights";
 
 // ---------------------------------------------------------------- colors
@@ -32,11 +32,15 @@ const argbCss = (v, alpha) =>
 function colorName(c) {
   if (isOff(c)) return "Off";
   const [r, g, b, w] = c;
-  if (w && r + g + b === 0) return "Warm white";
+  // The fourth LED is a warm-white chip; mixed with a color it pales it.
+  if (w && r + g + b === 0) return w < 40 ? "Dim warm white" : "Warm white";
   const mx = Math.max(r, g, b);
   const mn = Math.min(r, g, b);
   let name;
-  if (mx - mn < 40) name = mx > 200 ? "White" : "Gray";
+  if (mx - mn < 40) {
+    if (w) return mx > 200 ? "Bright white" : "Soft white";
+    name = mx > 200 ? "White" : "Gray";
+  }
   else {
     let h =
       mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
@@ -44,9 +48,9 @@ function colorName(c) {
     name =
       h < 15 ? "Red" : h < 40 ? "Orange" : h < 70 ? "Yellow" : h < 160 ? "Green" : h < 200 ? "Aqua"
         : h < 255 ? "Blue" : h < 290 ? "Purple" : h < 335 ? "Pink" : "Red";
-    if (mn > 120) name = `Pale ${name.toLowerCase()}`;
+    if (mn > 120 || w >= 60) name = `Pale ${name.toLowerCase()}`;
   }
-  return name + (w ? " + white" : "");
+  return name;
 }
 
 // ---------------------------------------------------------------- pattern settings
@@ -361,7 +365,7 @@ function frame(pt, t, N) {
 // ---------------------------------------------------------------- icons
 // Our own line drawings, one per animation type.
 const ICONS = {
-  motionless: '<circle cx="12" cy="12" r="9"/><path d="M7.5 16.5l9-9"/>',
+  motionless: '<path d="M3 12h18"/><circle cx="6" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="18" cy="12" r="2" fill="currentColor"/>',
   accent: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
   ghost: '<path d="M6 20v-9a6 6 0 0 1 12 0v9l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5z"/><circle cx="10" cy="11" r=".8"/><circle cx="14" cy="11" r=".8"/>',
   eyeball: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/>',
@@ -422,7 +426,19 @@ const CATEGORIES = [
 ];
 
 const pretty = (a) => (a || "pattern").replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
-const pct = (v) => `${Math.round(((Number.isFinite(v) ? v : 128) / 255) * 100)}%`;
+// Plain words for the controller's 0–255 settings.
+const speedWord = (v) => {
+  const x = Number.isFinite(v) ? v : 128;
+  return x < 48 ? "Very slow" : x < 108 ? "Slow" : x < 160 ? "Medium" : x < 216 ? "Fast" : "Very fast";
+};
+const brightnessWord = (v) => {
+  const x = Number.isFinite(v) ? v : 255;
+  return x >= 230 ? "Full" : x >= 160 ? "Bright" : x >= 90 ? "Medium" : "Dim";
+};
+// Effects that never move, so their speed setting does nothing.
+const STILL = new Set(["motionless", "accent"]);
+// Gemstone does not publish what its six direction values mean, so only the default is named.
+const directionWord = (v) => (!v ? "" : "Alternate direction");
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const SMOOTH = new Set(["fade", "isofade", "gradient", "gradient_wave", "flow", "smooth", "spectrum"]);
@@ -894,7 +910,7 @@ class GemstonePatternCard extends HTMLElement {
         <div class="row-top">
           <span class="ico" title="${esc(pretty(p.animation))}">${icon(p.animation)}</span>
           <div class="grow"><div class="name ellipsis">${esc(p.name)}</div>
-            <div class="meta ellipsis">${esc(pretty(p.animation))} · speed ${pct(p.speed)}${showFolder ? ` · ${esc(folder.name)}` : ""}</div></div>
+            <div class="meta ellipsis">${esc(pretty(p.animation))}${STILL.has(p.animation) ? "" : ` · ${speedWord(p.speed).toLowerCase()} speed`}${showFolder ? ` · ${esc(folder.name)}` : ""}</div></div>
           <button class="play" data-i="${i}" aria-label="Play ${esc(p.name)}">${PLAY}</button>
         </div>
         ${colorBar(p)}
@@ -935,9 +951,9 @@ class GemstonePatternCard extends HTMLElement {
       <canvas class="strip" id="bigStrip"></canvas>
       <div class="chips">
         <span class="chip">${icon(p.animation)} <b>${esc(pretty(p.animation))}</b></span>
-        <span class="chip">Speed <b>${esc(p.speed ?? 128)}</b>/255</span>
-        <span class="chip">Brightness <b>${esc(p.brightness ?? 255)}</b>/255</span>
-        <span class="chip">Direction <b>${esc(p.direction ?? 0)}</b></span>
+        ${STILL.has(p.animation) ? "" : `<span class="chip">Speed <b>${speedWord(p.speed)}</b></span>`}
+        <span class="chip">Brightness <b>${brightnessWord(p.brightness)}</b></span>
+        ${directionWord(p.direction) ? `<span class="chip"><b>${directionWord(p.direction)}</b></span>` : ""}
         ${extras}
       </div>
       ${colorBar(p)}

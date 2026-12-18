@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.2.3 — 2026-12-18 (brandon-claps fork)
+
+- Pattern card: speed and brightness read as words (for example "Fast",
+  "Full") instead of numbers, and speed is hidden for effects that never move.
+  A non-default direction shows as "Alternate direction".
+- Name colors that use the white LED plainly ("Pale blue", "Bright white").
+- Draw Motionless as a still row of lights rather than a slashed circle.
+
 ## 1.8.2.2 — 2026-12-18 (brandon-claps fork)
 
 - Add a pattern browser card, `custom:gemstone-pattern-card`. It shows the
