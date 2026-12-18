@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2.4 — 2026-12-18 (brandon-claps fork)
+
+- Pattern card: show brightness as a percentage.
+
 ## 1.8.2.3 — 2026-12-18 (brandon-claps fork)
 
 - Pattern card: speed and brightness read as words (for example "Fast",

@@ -7,7 +7,7 @@
  * controller's animations and are not a copy of the vendor's renderer.
  */
 
-const CARD_VERSION = "1.8.2.3";
+const CARD_VERSION = "1.8.2.4";
 const DOMAIN = "gemstone_lights";
 
 // ---------------------------------------------------------------- colors
@@ -431,10 +431,7 @@ const speedWord = (v) => {
   const x = Number.isFinite(v) ? v : 128;
   return x < 48 ? "Very slow" : x < 108 ? "Slow" : x < 160 ? "Medium" : x < 216 ? "Fast" : "Very fast";
 };
-const brightnessWord = (v) => {
-  const x = Number.isFinite(v) ? v : 255;
-  return x >= 230 ? "Full" : x >= 160 ? "Bright" : x >= 90 ? "Medium" : "Dim";
-};
+const brightnessPct = (v) => `${Math.round(((Number.isFinite(v) ? v : 255) / 255) * 100)}%`;
 // Effects that never move, so their speed setting does nothing.
 const STILL = new Set(["motionless", "accent"]);
 // Gemstone does not publish what its six direction values mean, so only the default is named.
@@ -952,7 +949,7 @@ class GemstonePatternCard extends HTMLElement {
       <div class="chips">
         <span class="chip">${icon(p.animation)} <b>${esc(pretty(p.animation))}</b></span>
         ${STILL.has(p.animation) ? "" : `<span class="chip">Speed <b>${speedWord(p.speed)}</b></span>`}
-        <span class="chip">Brightness <b>${brightnessWord(p.brightness)}</b></span>
+        <span class="chip">Brightness <b>${brightnessPct(p.brightness)}</b></span>
         ${directionWord(p.direction) ? `<span class="chip"><b>${directionWord(p.direction)}</b></span>` : ""}
         ${extras}
       </div>
