@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.2.5 — 2026-12-18 (brandon-claps fork)
+
+- A controller address typed in by hand no longer skips switching on "Allow
+  Local Commands". With the user's opt-in, the integration now turns it on for
+  a pinned address too, and keeps using the typed address.
+- Pattern card: show speed as a percentage.
+
 ## 1.8.2.4 — 2026-12-18 (brandon-claps fork)
 
 - Pattern card: show brightness as a percentage.

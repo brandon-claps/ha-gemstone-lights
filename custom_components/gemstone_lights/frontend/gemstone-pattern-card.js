@@ -7,7 +7,7 @@
  * controller's animations and are not a copy of the vendor's renderer.
  */
 
-const CARD_VERSION = "1.8.2.4";
+const CARD_VERSION = "1.8.2.5";
 const DOMAIN = "gemstone_lights";
 
 // ---------------------------------------------------------------- colors
@@ -427,10 +427,7 @@ const CATEGORIES = [
 
 const pretty = (a) => (a || "pattern").replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
 // Plain words for the controller's 0–255 settings.
-const speedWord = (v) => {
-  const x = Number.isFinite(v) ? v : 128;
-  return x < 48 ? "Very slow" : x < 108 ? "Slow" : x < 160 ? "Medium" : x < 216 ? "Fast" : "Very fast";
-};
+const speedPct = (v) => `${Math.round(((Number.isFinite(v) ? v : 128) / 255) * 100)}%`;
 const brightnessPct = (v) => `${Math.round(((Number.isFinite(v) ? v : 255) / 255) * 100)}%`;
 // Effects that never move, so their speed setting does nothing.
 const STILL = new Set(["motionless", "accent"]);
@@ -907,7 +904,7 @@ class GemstonePatternCard extends HTMLElement {
         <div class="row-top">
           <span class="ico" title="${esc(pretty(p.animation))}">${icon(p.animation)}</span>
           <div class="grow"><div class="name ellipsis">${esc(p.name)}</div>
-            <div class="meta ellipsis">${esc(pretty(p.animation))}${STILL.has(p.animation) ? "" : ` · ${speedWord(p.speed).toLowerCase()} speed`}${showFolder ? ` · ${esc(folder.name)}` : ""}</div></div>
+            <div class="meta ellipsis">${esc(pretty(p.animation))}${STILL.has(p.animation) ? "" : ` · speed ${speedPct(p.speed)}`}${showFolder ? ` · ${esc(folder.name)}` : ""}</div></div>
           <button class="play" data-i="${i}" aria-label="Play ${esc(p.name)}">${PLAY}</button>
         </div>
         ${colorBar(p)}
@@ -948,7 +945,7 @@ class GemstonePatternCard extends HTMLElement {
       <canvas class="strip" id="bigStrip"></canvas>
       <div class="chips">
         <span class="chip">${icon(p.animation)} <b>${esc(pretty(p.animation))}</b></span>
-        ${STILL.has(p.animation) ? "" : `<span class="chip">Speed <b>${speedWord(p.speed)}</b></span>`}
+        ${STILL.has(p.animation) ? "" : `<span class="chip">Speed <b>${speedPct(p.speed)}</b></span>`}
         <span class="chip">Brightness <b>${brightnessPct(p.brightness)}</b></span>
         ${directionWord(p.direction) ? `<span class="chip"><b>${directionWord(p.direction)}</b></span>` : ""}
         ${extras}

@@ -493,25 +493,31 @@ class GemstoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not host:
             return None
 
+        local_off = hub.get("tcpEnabled") is False
+        enabling = False
+        if (
+            local_off
+            and self._enable_local
+            and not self._reauth_started
+            and device_id not in self._enable_attempted
+            and (
+                device_id not in self._enable_retry_after
+                or dt_util.utcnow() >= self._enable_retry_after[device_id]
+            )
+        ):
+            # Change the controller's setting only after the user opts in. This
+            # applies to an address pinned by hand too: it still needs the switch on.
+            self._enable_attempted.add(device_id)
+            self.config_entry.async_create_background_task(
+                self.hass,
+                self._async_enable_local(device_id),
+                f"Enable Gemstone local control: {device_id}",
+            )
+            enabling = True
+
         # Respect the app's own switch, unless an address was pinned by hand.
-        if not override and hub.get("tcpEnabled") is False:
-            if (
-                self._enable_local
-                and not self._reauth_started
-                and device_id not in self._enable_attempted
-                and (
-                    device_id not in self._enable_retry_after
-                    or dt_util.utcnow() >= self._enable_retry_after[device_id]
-                )
-            ):
-                # Change the controller's setting only after the user opts in.
-                self._enable_attempted.add(device_id)
-                self.config_entry.async_create_background_task(
-                    self.hass,
-                    self._async_enable_local(device_id),
-                    f"Enable Gemstone local control: {device_id}",
-                )
-            elif self._local_ok.get(device_id) is not False:
+        if local_off and not override:
+            if not enabling and self._local_ok.get(device_id) is not False:
                 _LOGGER.info(
                     "Gemstone %s: 'Allow Local Commands' is off, using cloud",
                     device_id,
