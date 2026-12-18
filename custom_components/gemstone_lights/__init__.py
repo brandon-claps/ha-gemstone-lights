@@ -13,6 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import service
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
 
 from .api import GemstoneApi
 from .const import (
@@ -32,6 +33,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import GemstoneCoordinator
+from .dashboard import async_setup_dashboard
 from .services import register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -57,6 +59,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         schema={vol.Required("pattern"): cv.string, vol.Optional("folder"): cv.string},
         func="async_play_library_pattern",
     )
+    integration = await async_get_integration(hass, DOMAIN)
+    await async_setup_dashboard(hass, str(integration.version or "dev"))
     return True
 
 

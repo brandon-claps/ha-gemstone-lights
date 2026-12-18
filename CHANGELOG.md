@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.2.2 — 2026-12-18 (brandon-claps fork)
+
+- Add a pattern browser card, `custom:gemstone-pattern-card`. It shows the
+  library by category and folder with each pattern's colors, an animated
+  preview of its effect, speed, brightness and lights per color, plus what is
+  playing now. Tapping play sends the pattern through `play_content`.
+- The integration serves the card itself and loads it on every dashboard, so
+  no dashboard resource needs to be added. It follows the active theme.
+- Two read-only websocket commands feed the card: `gemstone_lights/library`
+  and `gemstone_lights/now_playing`. They return drawing settings only, never
+  account details.
+
 ## 1.8.2.1 — 2026-12-18 (brandon-claps fork)
 
 - Remove the stored Gemstone account password from the config entry when

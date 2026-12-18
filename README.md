@@ -171,6 +171,20 @@ data:
 Unknown pattern names produce an error with suggested matches. The library can
 be disabled in the integration's options.
 
+### Pattern browser card
+
+The integration includes a dashboard card that previews patterns before you
+play them: colors in order, lights per color, and an animation of the effect.
+
+```yaml
+type: custom:gemstone-pattern-card
+entity: light.your_controller
+title: Roofline   # optional
+```
+
+The card loads automatically; no resource entry is needed. Search covers
+every folder, and the pattern playing now is highlighted.
+
 ## Notes and limitations
 
 - **Zone edits preserve neighboring patterns**, including their complete RGBW

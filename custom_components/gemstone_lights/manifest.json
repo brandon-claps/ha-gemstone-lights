@@ -1,6 +1,10 @@
 {
   "domain": "gemstone_lights",
   "name": "Gemstone Lights",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
   "codeowners": [
     "@xagon0"
   ],
@@ -15,5 +19,5 @@
   "requirements": [
     "pycognito==2024.5.1"
   ],
-  "version": "1.8.2.1"
+  "version": "1.8.2.2"
 }
