@@ -7,7 +7,7 @@
  * controller's animations and are not a copy of the vendor's renderer.
  */
 
-const CARD_VERSION = "1.8.2.6";
+const CARD_VERSION = "1.8.2.7";
 const DOMAIN = "gemstone_lights";
 
 // ---------------------------------------------------------------- colors
@@ -91,7 +91,36 @@ const ease = (f) => f * f * (3 - 2 * f);
 const cyc = (list, x) => list[((Math.floor(x) % list.length) + list.length) % list.length];
 const smoothAt = (list, x) => mix(cyc(list, x), cyc(list, Math.floor(x) + 1), frac(x));
 
+// Gemstone's direction values, as its own demo patterns name them
+// (Right -->, Left <--, Out <-->, In --><--, In and out <><>). 4 is unnamed.
+const DIRECTIONS = [
+  [0, "Right"],
+  [1, "Left"],
+  [3, "In"],
+  [2, "Out"],
+  [5, "In and out"],
+];
+const DIRECTION_NAMES = new Map(DIRECTIONS);
+
+// Draw one frame, folding the run in half for the In and Out directions.
 function frame(pt, t, N) {
+  const dir = pt.direction || 0;
+  if (dir === 1) return frameLine(pt, t, N, -1);
+  if (dir !== 2 && dir !== 3 && dir !== 5) return frameLine(pt, t, N, 1);
+  // In and out swaps between the two every few seconds.
+  const mode = dir === 5 ? (Math.floor(t / 4) % 2 === 0 ? 2 : 3) : dir;
+  const half = Math.ceil(N / 2);
+  const base = frameLine(pt, t, half, 1);
+  const mid = (N - 1) / 2;
+  const out = new Array(N);
+  for (let j = 0; j < N; j++) {
+    const k = Math.min(half - 1, Math.floor(Math.abs(j - mid)));
+    out[j] = base[mode === 2 ? k : half - 1 - k];
+  }
+  return out;
+}
+
+function frameLine(pt, t, N, d) {
   const all = (pt.colors || []).map(unpack);
   const litList = all.filter((c) => !isOff(c));
   const lit = litList.length ? litList : [[0, 0, 0, 255]];
@@ -101,7 +130,6 @@ function frame(pt, t, N) {
   const speed = Number.isFinite(pt.speed) ? pt.speed : 128;
   const v = 2 + (speed / 255) * 28; // lights per second for moving effects
   const per = 0.6 + 3.4 * (1 - speed / 255); // seconds per color for cycling effects
-  const d = (pt.direction || 0) % 2 === 1 ? -1 : 1;
   const ci = t / per;
   const bw = Math.max(5, Math.min(30, Math.round(N / (n * 1.5))));
   const unit = unitOf(pt, cols);
@@ -431,8 +459,7 @@ const speedPct = (v) => `${Math.round(((Number.isFinite(v) ? v : 128) / 255) * 1
 const brightnessPct = (v) => `${Math.round(((Number.isFinite(v) ? v : 255) / 255) * 100)}%`;
 // Effects that never move, so their speed setting does nothing.
 const STILL = new Set(["motionless", "accent"]);
-// Gemstone does not publish what its six direction values mean, so only the default is named.
-const directionWord = (v) => (!v ? "" : "Alternate direction");
+const directionWord = (v) => DIRECTION_NAMES.get(v || 0) || "";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const SMOOTH = new Set(["fade", "isofade", "gradient", "gradient_wave", "flow", "smooth", "spectrum"]);
@@ -560,6 +587,7 @@ function draftFromPattern(p, note = "") {
     lights: Math.max(1, Math.min(30, lights)),
     speed: Math.round(((Number.isFinite(p.speed) ? p.speed : 128) / 255) * 100),
     brightness: Math.round(((Number.isFinite(p.brightness) ? p.brightness : 255) / 255) * 100),
+    direction: Number.isInteger(p.direction) && p.direction >= 0 && p.direction <= 5 ? p.direction : 0,
     background: bg ? draftColorOf(bg) : null,
     extras,
     extrasFor: p.animation,
@@ -576,7 +604,7 @@ function patternFromDraft(d) {
     colors: colors.length ? colors : [0],
     speed: Math.round((d.speed / 100) * 255),
     brightness: Math.max(1, Math.round((d.brightness / 100) * 255)),
-    direction: 0,
+    direction: d.direction || 0,
     backgroundColor: d.background ? draftColorValue(d.background) : 0,
   };
   if (d.extras && d.extrasFor === d.animation) out.extraParameters = d.extras;
@@ -591,6 +619,7 @@ function draftForAi(d) {
     lights_per_color: d.lights,
     speed: d.speed,
     brightness: d.brightness,
+    direction: (DIRECTION_NAMES.get(d.direction || 0) || "Right").toLowerCase(),
     background: d.background ? say(d.background) : "off",
   };
 }
@@ -601,6 +630,7 @@ const AI_STRUCTURE = {
   lights_per_color: { description: "How many lights in a row show each color (1-20)", required: true, selector: { number: { min: 1, max: 20 } } },
   speed: { description: "Speed in percent (0 slowest, 100 fastest)", required: true, selector: { number: { min: 0, max: 100 } } },
   brightness: { description: "Brightness in percent (5-100)", required: true, selector: { number: { min: 5, max: 100 } } },
+  direction: { description: "Which way the effect moves", required: true, selector: { select: { options: DIRECTIONS.map((x) => x[1].toLowerCase()) } } },
   background: { description: "Background color behind the effect: 'off' or #RRGGBB", required: true, selector: { text: {} } },
   note: { description: "One short sentence telling the user what you made or changed", required: true, selector: { text: {} } },
 };
@@ -612,6 +642,7 @@ function aiInstructions(request, current, pixels) {
     "Pick the effect from this list:",
     ...ANIMS.map(([k, v]) => `- ${k}: ${v}`),
     "Prefer moderate speeds (20-60) unless asked for fast or slow. Keep brightness at 100 unless asked otherwise.",
+    "Direction: right or left moves along the roofline; in moves from both ends toward the middle; out moves from the middle to both ends; 'in and out' alternates. Use right unless asked.",
   ];
   if (current) {
     lines.push(
@@ -635,6 +666,8 @@ function draftFromAi(data, previous) {
     d.lights = clampInt(data.lights_per_color, 1, 30, d.lights);
     d.speed = clampInt(data.speed, 0, 100, d.speed);
     d.brightness = clampInt(data.brightness, 5, 100, d.brightness);
+    const dir = DIRECTIONS.find((x) => x[1].toLowerCase() === String(data.direction || "").trim().toLowerCase());
+    if (dir) d.direction = dir[0];
     const bg = parseAiColor(data.background);
     d.background = bg && bg.kind !== "off" ? bg : null;
     d.note = typeof data.note === "string" ? data.note.slice(0, 300) : "";
@@ -1194,7 +1227,7 @@ class GemstonePatternCard extends HTMLElement {
         <span class="chip">${icon(p.animation)} <b>${esc(pretty(p.animation))}</b></span>
         ${STILL.has(p.animation) ? "" : `<span class="chip">Speed <b>${speedPct(p.speed)}</b></span>`}
         <span class="chip">Brightness <b>${brightnessPct(p.brightness)}</b></span>
-        ${directionWord(p.direction) ? `<span class="chip"><b>${directionWord(p.direction)}</b></span>` : ""}
+        ${!STILL.has(p.animation) && directionWord(p.direction) ? `<span class="chip">Direction <b>${directionWord(p.direction)}</b></span>` : ""}
         ${extras}
       </div>
       ${colorBar(p)}
@@ -1263,6 +1296,7 @@ class GemstonePatternCard extends HTMLElement {
       </div>
       <label class="field"><span>Lights per color <b id="lightsVal">${d.lights}</b></span><input type="range" id="lights" min="1" max="30" value="${d.lights}"></label>
       <label class="field" id="speedRow" ${STILL.has(d.animation) ? "hidden" : ""}><span>Speed <b id="speedVal">${d.speed}%</b></span><input type="range" id="speed" min="0" max="100" value="${d.speed}"></label>
+      <label class="field" id="dirRow" ${STILL.has(d.animation) ? "hidden" : ""}><span>Direction</span><select id="dir">${DIRECTIONS.map(([v, label]) => `<option value="${v}" ${v === (d.direction || 0) ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       <label class="field"><span>Brightness <b id="brightVal">${d.brightness}%</b></span><input type="range" id="bright" min="5" max="100" value="${d.brightness}"></label>
       <div class="field"><span>Background</span>
         <div class="swatches"><label class="check"><input type="checkbox" id="bgOn" ${d.background ? "checked" : ""}> Color behind the effect</label>
@@ -1296,7 +1330,9 @@ class GemstonePatternCard extends HTMLElement {
     view.querySelector("#anim").addEventListener("change", (e) => {
       d.animation = e.target.value;
       view.querySelector("#speedRow").hidden = STILL.has(d.animation);
+      view.querySelector("#dirRow").hidden = STILL.has(d.animation);
     });
+    view.querySelector("#dir").addEventListener("change", (e) => (d.direction = Number(e.target.value)));
     const slider = (id, key, label, suffix) =>
       view.querySelector(id).addEventListener("input", (e) => {
         d[key] = Number(e.target.value);

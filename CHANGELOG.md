@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.2.7 — 2026-12-18 (brandon-claps fork)
+
+- Pattern card: directions are named the way the Gemstone app names them
+  (Right, Left, In, Out, In and out), and the previews animate In and Out
+  from both ends and the middle. Value 4 has no name in the app's own
+  patterns, so it stays unnamed.
+- The pattern editor has a Direction setting, and the AI can set it.
+
 ## 1.8.2.6 — 2026-12-18 (brandon-claps fork)
 
 - Pattern card: a **My Patterns** folder is pinned at the top of the card,
